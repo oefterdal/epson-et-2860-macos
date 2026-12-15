@@ -4,7 +4,7 @@ Every push and pull request runs the [build workflow](.github/workflows/build.ym
 runner (`macos-26`). The workflow:
 
 1. builds with `build.sh` and checks that both binaries are arm64,
-2. installs from the source tree with `install.sh --ci`, runs the smoke test, then uninstalls,
+2. installs from the source tree with `install.sh --ci`, runs `selftest.sh` (a real print job through cupsd to a local port), then uninstalls,
 3. packages `epson-et-2860-macos-<version>-arm64.tar.gz` and installs and tests *that* archive as well,
 4. *(only if signing secrets are set)* signs the binaries, builds a `.pkg`, and signs, notarizes,
    staples, installs and tests it,

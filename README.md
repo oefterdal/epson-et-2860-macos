@@ -41,7 +41,8 @@ cd epson-et-2860-macos
 ```
 
 `install.sh` builds the filter or uses the prebuilt one, installs it (asking for your password
-through `sudo`), and then runs a smoke test with `cupsfilter` (text → PDF → raster → ESC/P-R, no printer needed):
+through `sudo`), and then runs `selftest.sh`. The self-test prints a test job through the real CUPS scheduler
+to a temporary queue that sends to a local port, and checks that an ESC/P-R job comes out. No printer is needed:
 
 | What | Where |
 |---|---|
