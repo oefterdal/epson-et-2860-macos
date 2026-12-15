@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14          # Apple Silicon runner
+    runs-on: macos-26          # Apple Silicon runner (macOS 26 Tahoe)
     env:
       # Signing is optional: it runs only when these repository secrets exist (see RELEASING.md).
       HAS_SIGNING: ${{ secrets.DEVELOPER_ID_APP_P12 != '' && secrets.DEVELOPER_ID_INSTALLER_P12 != '' }}

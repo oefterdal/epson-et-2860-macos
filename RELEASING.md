@@ -1,7 +1,7 @@
 # Releasing
 
 Every push and pull request runs the [build workflow](.github/workflows/build.yml) on an Apple Silicon
-runner (`macos-14`). The workflow:
+runner (`macos-26`). The workflow:
 
 1. builds with `build.sh` and checks that both binaries are arm64,
 2. installs from the source tree with `install.sh --ci`, runs the smoke test, then uninstalls,
