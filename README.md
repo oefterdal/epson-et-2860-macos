@@ -1,5 +1,7 @@
 # EPSON ET-2860 open-source driver for macOS (Apple Silicon)
 
+[![build](https://github.com/oEfterdal/epson-et-2860-macos/actions/workflows/build.yml/badge.svg)](https://github.com/oEfterdal/epson-et-2860-macos/actions/workflows/build.yml)
+
 Epson's own GPL driver, **ESC/P-R 1.8.10** (`epson-inkjet-printer-escpr`, published for Linux),
 built natively for arm64 and installed as a plain CUPS filter. It needs no Rosetta, so it keeps working
 after Rosetta is retired in macOS 28.
@@ -9,31 +11,51 @@ after Rosetta is retired in macOS 28.
 > This is an unofficial community build. It is not affiliated with or supported by Seiko Epson Corporation.
 > "EPSON" is a trademark of Seiko Epson Corporation.
 
-## Requirements
+Requires a Mac with Apple Silicon running macOS 12 or later.
 
-- A Mac with Apple Silicon, macOS 12 or later
-- Xcode Command Line Tools (`xcode-select --install`). Homebrew and autotools are not needed.
+## Install from a release (no compiler needed)
 
-## Install
+Download the latest release from the [Releases](https://github.com/oEfterdal/epson-et-2860-macos/releases) page.
+
+- **`.pkg`** (if present): signed and notarized. Double-click to install, then add the printer as described in [Add the printer](#add-the-printer).
+- **`.tar.gz`**: unpack it and run the installer:
+
+  ```sh
+  tar -xzf epson-et-2860-macos-*-arm64.tar.gz
+  cd epson-et-2860-macos-*-arm64
+  ./install.sh 192.168.1.50    # your printer's IP; also adds a queue named "ET2860_OSS"
+  ```
+
+The binaries are built by [GitHub Actions](.github/workflows/build.yml) from the tagged source,
+and `SHA256SUMS.txt` is attached to every release. If you'd rather not trust prebuilt binaries,
+build from source.
+
+## Build and install from source
+
+Needs Xcode Command Line Tools (`xcode-select --install`). Homebrew and autotools are not needed.
 
 ```sh
-git clone <this repo> && cd <repo>
-./install.sh 192.168.1.50       # your printer's IP; also adds a queue named "ET2860_OSS"
-# or just ./install.sh and add the printer yourself in System Settings
+git clone https://github.com/oEfterdal/epson-et-2860-macos.git
+cd epson-et-2860-macos
+./install.sh 192.168.1.50       # or just ./install.sh
 ```
 
-`install.sh` builds the filter, runs a smoke test with `cupsfilter` (text → PDF → raster → ESC/P-R,
-no printer needed) and then installs, which asks for your password through `sudo`:
+`install.sh` builds the filter or uses the prebuilt one, installs it (asking for your password
+through `sudo`), and then runs a smoke test with `cupsfilter` (text → PDF → raster → ESC/P-R, no printer needed):
 
 | What | Where |
 |---|---|
 | Filters | `/Library/Printers/escpr-oss/filter/epson-escpr`, `epson-escpr-wrapper` |
 | PPD | `/Library/Printers/PPDs/Contents/Resources/EPSON-ET-2860-escpr-oss.ppd.gz` |
 
-The driver shows up as **"EPSON ET-2860 Series, ESC/P-R open source (Apple Silicon)"**.
+## Add the printer
 
-To add the printer manually, go to System Settings → Printers & Scanners → Add Printer → IP tab.
-Set Protocol to *HP Jetdirect – Socket*, then under Use choose *Select Software…* and pick the driver above.
+If you ran `install.sh` with an IP, the queue `ET2860_OSS` already exists. Otherwise:
+
+1. Go to System Settings → Printers & Scanners → Add Printer → **IP** tab.
+2. Enter your printer's IP and set Protocol to *HP Jetdirect – Socket*.
+3. Under Use, choose *Select Software…* and pick **"EPSON ET-2860 Series, ESC/P-R open source (Apple Silicon)"**.
+
 If port 9100 doesn't answer, use `lpd://<ip>/PASSTHRU` as the device URI instead.
 
 Test print:
@@ -50,7 +72,7 @@ Your existing Epson queue and driver are left alone. Test this one first, then r
 ./uninstall.sh
 ```
 
-This removes the `ET2860_OSS` queue, the PPD and `/Library/Printers/escpr-oss`.
+This removes the `ET2860_OSS` queue, the PPD and `/Library/Printers/escpr-oss`. It also works after a `.pkg` install.
 
 ## What's in here
 
@@ -67,11 +89,16 @@ This removes the `ET2860_OSS` queue, the PPD and `/Library/Printers/escpr-oss`.
   - `-fcommon`: the library and the filter both define `jobFnc`, which relied on the old common-symbol default.
   - The filter path is compiled into the wrapper. The filters live under `/Library/Printers` because
     `/usr/libexec/cups/filter` is SIP-protected, and the PPD points there by absolute path.
+- `make-ppd.sh` rewrites the upstream PPD for macOS: it sets the absolute filter path and the driver name.
 
 ## Other Epson models
 
 Upstream escpr supports many more Epson inkjets. Swap in the matching PPD from the upstream tarball
-and adjust `PPD_NAME`, `QUEUE` and the NickName in `install.sh`. This is untested.
+and adjust the PPD name, queue name and NickName in `install.sh` and `make-ppd.sh`. This is untested.
+
+## Releasing
+
+See [RELEASING.md](RELEASING.md).
 
 ## License
 

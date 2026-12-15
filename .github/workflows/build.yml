@@ -1,0 +1,153 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14          # Apple Silicon runner
+    env:
+      # Signing is optional: it runs only when these repository secrets exist (see RELEASING.md).
+      HAS_SIGNING: ${{ secrets.DEVELOPER_ID_APP_P12 != '' && secrets.DEVELOPER_ID_INSTALLER_P12 != '' }}
+      PKG_ID: io.github.oefterdal.epson-et-2860-macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then VER="${GITHUB_REF_NAME#v}"; else VER="dev-${GITHUB_SHA::7}"; fi
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          echo "name=epson-et-2860-macos-$VER-arm64" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: sh build.sh
+
+      - name: Check architecture
+        run: |
+          file build/epson-escpr build/epson-escpr-wrapper
+          for f in build/epson-escpr build/epson-escpr-wrapper; do
+            [ "$(lipo -archs "$f")" = "arm64" ] || { echo "$f is not arm64"; exit 1; }
+          done
+
+      - name: Import signing certificates
+        if: env.HAS_SIGNING == 'true'
+        env:
+          APP_P12: ${{ secrets.DEVELOPER_ID_APP_P12 }}
+          INSTALLER_P12: ${{ secrets.DEVELOPER_ID_INSTALLER_P12 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"; KCPW="$(uuidgen)"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          echo "$APP_P12" | base64 --decode > "$RUNNER_TEMP/app.p12"
+          echo "$INSTALLER_P12" | base64 --decode > "$RUNNER_TEMP/inst.p12"
+          security import "$RUNNER_TEMP/app.p12"  -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security import "$RUNNER_TEMP/inst.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/productsign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KCPW" "$KC" >/dev/null
+          # shellcheck disable=SC2046  # intentional split: keep existing keychains in the search list
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP"/*.p12
+          APP_ID="$(security find-identity -v -p codesigning "$KC" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+          INST_ID="$(security find-identity -v "$KC" | sed -n 's/.*"\(Developer ID Installer:.*\)"/\1/p' | head -1)"
+          [ -n "$APP_ID" ] && [ -n "$INST_ID" ] || { echo "Signing identities not found"; exit 1; }
+          echo "APP_ID=$APP_ID" >> "$GITHUB_ENV"
+          echo "INST_ID=$INST_ID" >> "$GITHUB_ENV"
+
+      - name: Sign binaries
+        if: env.HAS_SIGNING == 'true'
+        run: |
+          for f in build/epson-escpr build/epson-escpr-wrapper; do
+            codesign --force --options runtime --timestamp --sign "$APP_ID" "$f"
+            codesign --verify --strict --verbose=2 "$f"
+          done
+
+      - name: Install and smoke test (from source tree)
+        run: ./install.sh --ci && ./uninstall.sh
+
+      - name: Package release archive
+        run: |
+          D="dist/${{ steps.v.outputs.name }}"
+          mkdir -p "$D/bin"
+          cp build/epson-escpr build/epson-escpr-wrapper "$D/bin/"
+          cp source/Epson-ET-2860_Series-epson-escpr-en.ppd install.sh uninstall.sh make-ppd.sh README.md LICENSE "$D/"
+          printf 'Prebuilt from %s@%s.\nSource code: https://github.com/%s\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REPOSITORY" > "$D/SOURCE.txt"
+          tar -C dist -czf "dist/${{ steps.v.outputs.name }}.tar.gz" "${{ steps.v.outputs.name }}"
+
+      - name: Install and smoke test (from release archive)
+        run: |
+          mkdir -p "$RUNNER_TEMP/t" && tar -xzf "dist/${{ steps.v.outputs.name }}.tar.gz" -C "$RUNNER_TEMP/t"
+          cd "$RUNNER_TEMP/t/${{ steps.v.outputs.name }}"
+          ./install.sh --ci | tee install.log
+          grep -q "Using prebuilt binaries" install.log
+          ./uninstall.sh
+
+      - name: Build, sign and notarize .pkg
+        if: env.HAS_SIGNING == 'true'
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_APP_PASSWORD }}
+        run: |
+          ROOT="$RUNNER_TEMP/pkgroot"
+          FD="/Library/Printers/escpr-oss/filter"
+          mkdir -p "$ROOT$FD" "$ROOT/Library/Printers/PPDs/Contents/Resources"
+          cp build/epson-escpr build/epson-escpr-wrapper "$ROOT$FD/"
+          chmod 755 "$ROOT$FD"/*
+          sh make-ppd.sh "$FD" "$ROOT/Library/Printers/PPDs/Contents/Resources/EPSON-ET-2860-escpr-oss.ppd.gz"
+          PKG="dist/${{ steps.v.outputs.name }}.pkg"
+          pkgbuild --root "$ROOT" --identifier "$PKG_ID" --version "${{ steps.v.outputs.ver }}" \
+                   --ownership recommended --install-location / "$RUNNER_TEMP/unsigned.pkg"
+          productsign --timestamp --sign "$INST_ID" "$RUNNER_TEMP/unsigned.pkg" "$PKG"
+          xcrun notarytool submit "$PKG" --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" \
+                --password "$NOTARY_PASSWORD" --wait
+          xcrun stapler staple "$PKG"
+          spctl --assess --type install --verbose "$PKG"
+          sudo installer -pkg "$PKG" -target /
+          printf 'pkg smoke test\n' > "$RUNNER_TEMP/t.txt"
+          /usr/sbin/cupsfilter -p /Library/Printers/PPDs/Contents/Resources/EPSON-ET-2860-escpr-oss.ppd.gz \
+                -m printer/foo "$RUNNER_TEMP/t.txt" 2>/dev/null | LC_ALL=C grep -a -q "@EJL"
+          ./uninstall.sh
+
+      - name: Checksums
+        run: |
+          cd dist
+          shopt -s nullglob
+          shasum -a 256 -- *.tar.gz *.pkg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.v.outputs.name }}
+          path: |
+            dist/*.tar.gz
+            dist/*.pkg
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+             --title "$GITHUB_REF_NAME" --generate-notes
