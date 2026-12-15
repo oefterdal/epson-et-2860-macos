@@ -76,5 +76,3 @@ and adjust `PPD_NAME`, `QUEUE` and the NickName in `install.sh`. This is unteste
 ## License
 
 GPL-2.0-or-later, the same license as upstream. See `LICENSE`.
-# epson-et-2860-macos
-# epson-et-2860-macos

@@ -1,0 +1,15 @@
+--- a/src/wrapper.c
++++ b/src/wrapper.c
+@@ -455,7 +455,11 @@
+ 	char *tok;
+ 
+ 	/* Get option from PPD. */
+-	ppd_path = (char *) cupsGetPPD (printer);
++	/* Prefer the PPD that the CUPS scheduler hands every filter in $PPD
++	   (works inside the macOS cupsd sandbox); fall back to asking cupsd. */
++	ppd_path = getenv ("PPD");
++	if (ppd_path == NULL || *ppd_path == '\0')
++		ppd_path = (char *) cupsGetPPD (printer);
+ 	ppd_p = ppdOpenFile (ppd_path);
+ 	if(NULL == ppd_p){
+ 		return 1;
