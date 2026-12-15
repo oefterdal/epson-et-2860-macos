@@ -70,6 +70,32 @@ jobs:
             codesign --verify --strict --verbose=2 "$f"
           done
 
+      - name: DEBUG filter selection
+        run: |
+          set +e
+          F=/Library/Printers/escpr-oss/filter
+          sudo mkdir -p $F /Library/Printers/PPDs/Contents/Resources
+          sudo install -o root -g wheel -m 755 build/epson-escpr build/epson-escpr-wrapper $F/
+          sh make-ppd.sh $F /tmp/d.ppd.gz; zcat < /tmp/d.ppd.gz > /tmp/d.ppd
+          printf 'hello\n' > /tmp/t.txt
+          echo "=== A: cupsfilter as root"; sudo /usr/sbin/cupsfilter --list-filters -p /tmp/d.ppd -m printer/foo /tmp/t.txt 2>&1
+          echo "=== B: cupsFilter2"
+          sed 's#^\*cupsFilter: "application/vnd.cups-raster 0 \(.*\)"#*cupsFilter2: "application/vnd.cups-raster application/vnd.cups-escpr 0 \1"#' /tmp/d.ppd > /tmp/b.ppd
+          grep -n cupsFilter /tmp/b.ppd; /usr/sbin/cupsfilter --list-filters -p /tmp/b.ppd -m printer/foo /tmp/t.txt 2>&1
+          echo "=== C: relative name copied into system filter dir? (SIP check)"; sudo cp $F/epson-escpr-wrapper /usr/libexec/cups/filter/ 2>&1; csrutil status
+          echo "=== D: without PSVersion/LanguageLevel"
+          grep -v "^\*PSVersion\|^\*LanguageLevel\|^\*TTRasterizer" /tmp/d.ppd > /tmp/e.ppd
+          /usr/sbin/cupsfilter --list-filters -p /tmp/e.ppd -m printer/foo /tmp/t.txt 2>&1
+          echo "=== E: real cupsd queue -> socket://127.0.0.1:9100"
+          sudo cupsctl --debug-logging
+          (nc -l 127.0.0.1 9100 > /tmp/cap.prn &) ; sleep 1
+          sudo lpadmin -p T -E -v socket://127.0.0.1:9100 -P /tmp/d.ppd && echo queue ok
+          lpstat -l -p T; lpoptions -p T -l | head -5
+          lp -d T /tmp/t.txt; sleep 15; lpstat -o; ls -la /tmp/cap.prn
+          head -c 64 /tmp/cap.prn | od -c | head -3
+          sudo grep -i "filter\|escpr\|wrapper\|sandbox\|denied" /private/var/log/cups/error_log | tail -40
+          true
+
       - name: Install and smoke test (from source tree)
         run: ./install.sh --ci && ./uninstall.sh
 
