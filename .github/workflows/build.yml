@@ -70,6 +70,23 @@ jobs:
             codesign --verify --strict --verbose=2 "$f"
           done
 
+      - name: DEBUG filter selection
+        run: |
+          sudo mkdir -p /Library/Printers/escpr-oss/filter /Library/Printers/PPDs/Contents/Resources
+          sudo install -o root -g wheel -m 755 build/epson-escpr build/epson-escpr-wrapper /Library/Printers/escpr-oss/filter/
+          sh make-ppd.sh /Library/Printers/escpr-oss/filter /tmp/d.ppd.gz
+          zcat < /tmp/d.ppd.gz | grep -n "cupsFilter\|NickName\|cupsModel"
+          ls -la@ /Library/Printers/escpr-oss/filter /Library/Printers/escpr-oss
+          printf 'hello\n' > /tmp/t.txt
+          echo "--- list-filters (gz)"; /usr/sbin/cupsfilter --list-filters -p /tmp/d.ppd.gz -m printer/foo /tmp/t.txt 2>&1 || true
+          zcat < /tmp/d.ppd.gz > /tmp/d.ppd
+          echo "--- list-filters (plain)"; /usr/sbin/cupsfilter --list-filters -p /tmp/d.ppd -m printer/foo /tmp/t.txt 2>&1 || true
+          echo "--- raster direct"; /usr/sbin/cupsfilter --list-filters -p /tmp/d.ppd -m application/vnd.cups-raster /tmp/t.txt 2>&1 || true
+          echo "--- full run (plain)"; /usr/sbin/cupsfilter -p /tmp/d.ppd -m printer/foo /tmp/t.txt 2>/tmp/log.txt | head -c 64 | od -c | head -3 || true
+          head -40 /tmp/log.txt; grep -i "error\|filter\|wrapper\|escpr" /tmp/log.txt | head -30
+          cupsfilter -h 2>&1 | head -5 || true; cups-config --version || true
+          ls /usr/libexec/cups/filter | head -40
+
       - name: Install and smoke test (from source tree)
         run: ./install.sh --ci && ./uninstall.sh
 
