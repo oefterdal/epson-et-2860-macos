@@ -18,7 +18,7 @@ jobs:
       HAS_SIGNING: ${{ secrets.DEVELOPER_ID_APP_P12 != '' && secrets.DEVELOPER_ID_INSTALLER_P12 != '' }}
       PKG_ID: io.github.oefterdal.epson-et-2860-macos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Version
         id: v
@@ -70,7 +70,7 @@ jobs:
             codesign --verify --strict --verbose=2 "$f"
           done
 
-      - name: Install and smoke test (from source tree)
+      - name: Install and self-test (from source tree)
         run: ./install.sh --ci && ./uninstall.sh
 
       - name: Package release archive
@@ -78,12 +78,12 @@ jobs:
           D="dist/${{ steps.v.outputs.name }}"
           mkdir -p "$D/bin"
           cp build/epson-escpr build/epson-escpr-wrapper "$D/bin/"
-          cp source/Epson-ET-2860_Series-epson-escpr-en.ppd install.sh uninstall.sh make-ppd.sh README.md LICENSE "$D/"
+          cp source/Epson-ET-2860_Series-epson-escpr-en.ppd install.sh uninstall.sh make-ppd.sh selftest.sh README.md LICENSE "$D/"
           printf 'Prebuilt from %s@%s.\nSource code: https://github.com/%s\n' \
             "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REPOSITORY" > "$D/SOURCE.txt"
           tar -C dist -czf "dist/${{ steps.v.outputs.name }}.tar.gz" "${{ steps.v.outputs.name }}"
 
-      - name: Install and smoke test (from release archive)
+      - name: Install and self-test (from release archive)
         run: |
           mkdir -p "$RUNNER_TEMP/t" && tar -xzf "dist/${{ steps.v.outputs.name }}.tar.gz" -C "$RUNNER_TEMP/t"
           cd "$RUNNER_TEMP/t/${{ steps.v.outputs.name }}"
@@ -113,9 +113,7 @@ jobs:
           xcrun stapler staple "$PKG"
           spctl --assess --type install --verbose "$PKG"
           sudo installer -pkg "$PKG" -target /
-          printf 'pkg smoke test\n' > "$RUNNER_TEMP/t.txt"
-          /usr/sbin/cupsfilter -p /Library/Printers/PPDs/Contents/Resources/EPSON-ET-2860-escpr-oss.ppd.gz \
-                -m printer/foo "$RUNNER_TEMP/t.txt" 2>/dev/null | LC_ALL=C grep -a -q "@EJL"
+          sh selftest.sh
           ./uninstall.sh
 
       - name: Checksums
@@ -125,7 +123,7 @@ jobs:
           shasum -a 256 -- *.tar.gz *.pkg > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.v.outputs.name }}
           path: |
@@ -141,7 +139,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

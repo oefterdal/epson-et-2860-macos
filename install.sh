@@ -51,14 +51,8 @@ sudo install -o root -g wheel -m 755 "$BIN/epson-escpr-wrapper" "$FILTER_DIR/eps
 sudo install -o root -g wheel -m 644 "$TMP/driver.ppd.gz" "$PPD_PATH"
 sudo xattr -d com.apple.quarantine "$FILTER_DIR/epson-escpr" "$FILTER_DIR/epson-escpr-wrapper" 2>/dev/null || true
 
-echo "==> Smoke test: text -> PDF -> raster -> ESC/P-R (no printer needed)"
-printf 'Test page from escpr (open source, arm64)\n' > "$TMP/test.txt"
-if /usr/sbin/cupsfilter -p "$PPD_PATH" -m printer/foo "$TMP/test.txt" > "$TMP/out.prn" 2>"$TMP/log.txt" \
-   && LC_ALL=C grep -a -q "@EJL" "$TMP/out.prn"; then
-  echo "    OK: filter chain produces ESC/P-R data ($(wc -c < "$TMP/out.prn" | tr -d ' ') bytes)"
-else
-  echo "    WARNING: smoke test did not produce the expected output. Last lines of the log:"
-  tail -20 "$TMP/log.txt" || true
+echo "==> Self-test: print a test job through cupsd to a local port (no printer needed)"
+if ! sh "$HERE/selftest.sh" "$PPD_PATH"; then
   if [ "$CI_MODE" = 1 ] || [ ! -t 0 ]; then exit 1; fi
   printf "    Keep the driver installed anyway? [y/N] "; read -r ans
   case "$ans" in
